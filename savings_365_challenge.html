@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>365 Day Savings Challenge</title>
+<meta name="claude:search" content="A 365-day savings challenge tracker. Pick a random number from 1 to 365 and mark it as saved, adding that many rupees to the total. Shows progress, a number grid, and works offline in the browser.">
+<style>
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: #f4f6fb; color: #1e293b; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.4rem; margin: 8px 0 12px; }
+  .card { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 14px; }
+  .stats { display: flex; gap: 12px; flex-wrap: wrap; }
+  .stat { flex: 1; min-width: 120px; font-size: .85rem; color: #64748b; }
+  .stat b { display: block; font-size: 1.3rem; color: #1e293b; }
+  .big { font-size: 2.2rem; font-weight: 700; text-align: center; min-height: 3rem; margin-top: 4px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  button { padding: 12px 16px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font-size: 1rem; cursor: pointer; }
+  button.secondary { background: #64748b; }
+  button.danger { background: #dc2626; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .grid { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .cell { width: 52px; box-sizing: border-box; padding: 8px 0; text-align: center; border-radius: 6px; background: #e2e8f0; font-size: .9rem; cursor: pointer; user-select: none; }
+  .cell.done { background: #16a34a; color: #fff; font-weight: 600; }
+  .cell.current { outline: 3px solid #f59e0b; }
+  .bar { height: 10px; background: #e2e8f0; border-radius: 6px; overflow: hidden; margin-top: 12px; }
+  .bar div { height: 100%; background: #16a34a; width: 0; transition: width .3s; }
+  .muted { color: #64748b; font-size: .85rem; text-align: center; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>365 Day Savings Challenge</h1>
+
+  <div class="card">
+    <div class="stats">
+      <div class="stat">Saved so far<b id="saved">₹0</b></div>
+      <div class="stat">Full-year target<b>₹66,795</b></div>
+      <div class="stat">Days done<b id="count">0 / 365</b></div>
+    </div>
+    <div class="bar"><div id="bar"></div></div>
+  </div>
+
+  <div class="card">
+    <div class="big" id="picked">Tap Pick</div>
+    <p class="muted" id="msg">Pick a random number, then save that amount in rupees.</p>
+    <div class="btns" style="margin-top:12px">
+      <button id="pickBtn">🎲 Pick random number</button>
+      <button class="secondary" id="saveBtn">✅ Mark as saved</button>
+      <button class="secondary" id="undoBtn">↩ Undo last</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <p class="muted" style="margin:0 0 10px">Tap any number to mark or unmark it (for catching up).</p>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="card btns">
+    <button class="danger" id="resetBtn">Reset challenge</button>
+  </div>
+  <p class="muted">Progress is saved in this browser only. It works offline. Clearing browser data will erase it.</p>
+</div>
+
+<script>
+  const KEY = 'savings365-v1';
+  let state;
+  try {
+    state = JSON.parse(localStorage.getItem(KEY)) || { done: [], pending: null };
+  } catch (e) {
+    state = { done: [], pending: null };
+  }
+
+  function persist() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  const fmt = n => '₹' + n.toLocaleString('en-IN');
+
+  function render() {
+    const total = state.done.reduce((a, b) => a + b, 0);
+    const doneCount = state.done.length;
+    const finished = doneCount >= 365;
+    const doneSet = new Set(state.done);
+
+    document.getElementById('saved').textContent = fmt(total);
+    document.getElementById('count').textContent = doneCount + ' / 365';
+    document.getElementById('bar').style.width = (doneCount / 365 * 100) + '%';
+    document.getElementById('picked').textContent = state.pending ? fmt(state.pending) : 'Tap Pick';
+    document.getElementById('msg').textContent = finished
+      ? 'Challenge complete! 🎉'
+      : state.pending
+        ? 'Save ' + fmt(state.pending) + ', then tap "Mark as saved".'
+        : 'Pick a random number, then save that amount in rupees.';
+
+    document.getElementById('pickBtn').disabled = !!state.pending || finished;
+    document.getElementById('saveBtn').disabled = !state.pending;
+    document.getElementById('undoBtn').disabled = doneCount === 0;
+
+    try {
+      const grid = document.getElementById('grid');
+      let html = '';
+      for (let i = 1; i <= 365; i++) {
+        const cls = 'cell' + (doneSet.has(i) ? ' done' : '') + (state.pending === i ? ' current' : '');
+        html += '<div class="' + cls + '" data-n="' + i + '">' + i + '</div>';
+      }
+      grid.innerHTML = html;
+      grid.querySelectorAll('.cell').forEach(c => {
+        c.addEventListener('click', () => toggle(Number(c.getAttribute('data-n'))));
+      });
+    } catch (err) {
+      document.getElementById('msg').textContent = 'Grid error: ' + err.message;
+    }
+  }
+
+  function pick() {
+    const doneSet = new Set(state.done);
+    const left = [];
+    for (let i = 1; i <= 365; i++) if (!doneSet.has(i)) left.push(i);
+    if (!left.length || state.pending) return;
+    state.pending = left[Math.floor(Math.random() * left.length)];
+    persist();
+    render();
+  }
+
+  function markSaved() {
+    if (!state.pending) return;
+    state.done.push(state.pending);
+    state.pending = null;
+    persist();
+    render();
+  }
+
+  function undo() {
+    if (!state.done.length) return;
+    state.done.pop();
+    persist();
+    render();
+  }
+
+  function toggle(i) {
+    const idx = state.done.indexOf(i);
+    if (idx >= 0) {
+      state.done.splice(idx, 1);
+    } else {
+      state.done.push(i);
+      if (state.pending === i) state.pending = null;
+    }
+    persist();
+    render();
+  }
+
+  function reset() {
+    if (confirm('Reset all progress? This cannot be undone.')) {
+      state = { done: [], pending: null };
+      persist();
+      render();
+    }
+  }
+
+  document.getElementById('pickBtn').onclick = pick;
+  document.getElementById('saveBtn').onclick = markSaved;
+  document.getElementById('undoBtn').onclick = undo;
+  document.getElementById('resetBtn').onclick = reset;
+
+  render();
+</script>
+</body>
+</html>
