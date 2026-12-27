@@ -18,6 +18,7 @@
   button { padding: 12px 16px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font-size: 1rem; cursor: pointer; }
   button.secondary { background: #64748b; }
   button.danger { background: #dc2626; }
+  button.excel { background: #15803d; }
   button:disabled { opacity: .45; cursor: not-allowed; }
   .grid { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
   .cell { width: 52px; box-sizing: border-box; padding: 8px 0; text-align: center; border-radius: 6px; background: #e2e8f0; font-size: .9rem; cursor: pointer; user-select: none; }
@@ -26,7 +27,10 @@
   .bar { height: 10px; background: #e2e8f0; border-radius: 6px; overflow: hidden; margin-top: 12px; }
   .bar div { height: 100%; background: #16a34a; width: 0; transition: width .3s; }
   .muted { color: #64748b; font-size: .85rem; text-align: center; margin: 8px 0 0; }
+  .ok { color: #15803d; font-weight: 600; }
+  .err { color: #dc2626; font-weight: 600; }
 </style>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -56,26 +60,65 @@
     <div class="grid" id="grid"></div>
   </div>
 
+  <div class="card">
+    <p class="muted" style="margin:0 0 10px">Export and backup</p>
+    <div class="btns">
+      <button class="excel" id="excelBtn">📊 Export to Excel</button>
+      <button class="secondary" id="backupBtn">💾 Export Backup</button>
+      <button class="secondary" id="importBtn">📂 Import Backup</button>
+    </div>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+    <p class="muted" id="status" role="status"></p>
+  </div>
+
   <div class="card btns">
     <button class="danger" id="resetBtn">Reset challenge</button>
   </div>
-  <p class="muted">Progress is saved in this browser only. It works offline. Clearing browser data will erase it.</p>
+  <p class="muted">Progress is saved in this browser only. It works offline. Clearing browser data will erase it. Export a backup regularly.</p>
 </div>
 
 <script>
-  const KEY = 'savings365-v1';
-  let state;
-  try {
-    state = JSON.parse(localStorage.getItem(KEY)) || { done: [], pending: null };
-  } catch (e) {
-    state = { done: [], pending: null };
+  const KEY = 'savings365-v1';          // same key as before, so existing progress still loads
+  const APP = '365-savings-challenge';   // identifies backup files
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const p2 = x => String(x).padStart(2, '0');
+  const p3 = x => String(x).padStart(3, '0');
+  const fmt = n => '₹' + n.toLocaleString('en-IN');
+  const isDay = n => Number.isInteger(n) && n >= 1 && n <= 365;
+
+  // state: done = completed day numbers in order, pending = picked but not yet saved,
+  // records = { "67": { id, at } } with the transaction ID and save time (ISO)
+  function loadState() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      if (s && Array.isArray(s.done)) {
+        return {
+          done: s.done.filter(isDay),
+          pending: isDay(s.pending) ? s.pending : null,
+          records: (s.records && typeof s.records === 'object') ? s.records : {}
+        };
+      }
+    } catch (e) {}
+    return { done: [], pending: null, records: {} };
   }
+  let state = loadState();
 
   function persist() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
   }
 
-  const fmt = n => '₹' + n.toLocaleString('en-IN');
+  function newRecord(n) {
+    const d = new Date();
+    const id = 'TX' + p3(n) + '-' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate())
+      + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
+    return { id: id, at: d.toISOString() };
+  }
+
+  function showStatus(text, ok) {
+    const el = document.getElementById('status');
+    el.textContent = text;
+    el.className = 'muted ' + (ok ? 'ok' : 'err');
+  }
 
   function render() {
     const total = state.done.reduce((a, b) => a + b, 0);
@@ -125,7 +168,11 @@
 
   function markSaved() {
     if (!state.pending) return;
-    state.done.push(state.pending);
+    const n = state.pending;
+    if (!state.done.includes(n)) {
+      state.done.push(n);
+      state.records[n] = newRecord(n);
+    }
     state.pending = null;
     persist();
     render();
@@ -133,7 +180,8 @@
 
   function undo() {
     if (!state.done.length) return;
-    state.done.pop();
+    const n = state.done.pop();
+    delete state.records[n];
     persist();
     render();
   }
@@ -142,8 +190,10 @@
     const idx = state.done.indexOf(i);
     if (idx >= 0) {
       state.done.splice(idx, 1);
+      delete state.records[i];
     } else {
       state.done.push(i);
+      state.records[i] = newRecord(i);
       if (state.pending === i) state.pending = null;
     }
     persist();
@@ -152,16 +202,184 @@
 
   function reset() {
     if (confirm('Reset all progress? This cannot be undone.')) {
-      state = { done: [], pending: null };
+      state = { done: [], pending: null, records: {} };
       persist();
       render();
+      showStatus('Progress reset.', true);
     }
+  }
+
+  // ---------- Excel export ----------
+  function fmtDate(d) { return p2(d.getDate()) + '-' + p2(d.getMonth() + 1) + '-' + d.getFullYear(); }
+  function fmtTs(d) { return fmtDate(d) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()); }
+
+  function exportExcel() {
+    if (typeof XLSX === 'undefined') {
+      showStatus('Excel library did not load. Connect to the internet once, then try again.', false);
+      return;
+    }
+    try {
+      const doneSet = new Set(state.done);
+      const header = ['TransactionID', 'Date', 'Day', 'Amount', 'Status', 'Timestamp'];
+      const rows = [header];
+      let savedTotal = 0, completed = 0;
+
+      for (let n = 1; n <= 365; n++) {
+        if (doneSet.has(n)) {
+          const rec = state.records[n];
+          const d = rec ? new Date(rec.at) : null;
+          const valid = d && !isNaN(d);
+          rows.push([
+            rec ? rec.id : 'TX' + p3(n) + '-LEGACY',
+            valid ? fmtDate(d) : '',
+            valid ? DAYS[d.getDay()] : '',
+            n,
+            'Completed',
+            valid ? fmtTs(d) : ''
+          ]);
+          savedTotal += n;
+          completed++;
+        } else {
+          rows.push(['PEND-' + p3(n), '', '', n, 'Pending', '']);
+        }
+      }
+
+      const pending = 365 - completed;
+      const target = 365 * 366 / 2; // 1 + 2 + ... + 365
+      const remainingAmount = target - savedTotal;
+      const pct = completed / 365;
+      const avg = completed ? savedTotal / completed : 0;
+
+      const wb = XLSX.utils.book_new();
+      const wsTx = XLSX.utils.aoa_to_sheet(rows);
+      wsTx['!cols'] = [{ wch: 22 }, { wch: 12 }, { wch: 11 }, { wch: 9 }, { wch: 11 }, { wch: 20 }];
+      XLSX.utils.book_append_sheet(wb, wsTx, 'Transactions');
+
+      const R = 'Transactions!';
+      const amt = R + 'D2:D366', st = R + 'E2:E366';
+      const summary = [
+        ['Metric', 'Value'],
+        ['Total savings target', { t: 'n', f: 'SUM(' + amt + ')', v: target }],
+        ['Total amount saved', { t: 'n', f: 'SUMIF(' + st + ',"Completed",' + amt + ')', v: savedTotal }],
+        ['Total days completed', { t: 'n', f: 'COUNTIF(' + st + ',"Completed")', v: completed }],
+        ['Remaining days', { t: 'n', f: 'COUNTIF(' + st + ',"Pending")', v: pending }],
+        ['Remaining savings amount', { t: 'n', f: 'SUMIF(' + st + ',"Pending",' + amt + ')', v: remainingAmount }],
+        ['Completion percentage', { t: 'n', f: 'B4/365', v: pct, z: '0.0%' }],
+        ['Average savings per completed day', { t: 'n', f: 'IF(B4=0,0,B3/B4)', v: avg, z: '#,##0.00' }]
+      ];
+      const wsSum = XLSX.utils.aoa_to_sheet(summary);
+      wsSum['!cols'] = [{ wch: 34 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(wb, wsSum, 'Summary');
+
+      XLSX.writeFile(wb, '365_Savings_Tracker.xlsx');
+      showStatus('Excel file downloaded: 365 rows, ' + completed + ' completed, ' + fmt(savedTotal) + ' saved.', true);
+    } catch (err) {
+      showStatus('Excel export failed: ' + err.message, false);
+    }
+  }
+
+  // ---------- Backup and restore ----------
+  function exportBackup() {
+    try {
+      const data = {
+        app: APP,
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        done: state.done,
+        pending: state.pending,
+        records: state.records
+      };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const d = new Date();
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '365_Savings_Backup_' + d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showStatus('Backup downloaded with ' + state.done.length + ' completed days.', true);
+    } catch (err) {
+      showStatus('Backup failed: ' + err.message, false);
+    }
+  }
+
+  function validateBackup(obj) {
+    if (!obj || typeof obj !== 'object' || obj.app !== APP) {
+      return { ok: false, error: 'This file is not a 365 Savings backup.' };
+    }
+    if (!Array.isArray(obj.done) || !obj.done.every(isDay)) {
+      return { ok: false, error: 'Backup has invalid day numbers. Use a file exported from this site.' };
+    }
+    const doneSet = new Set(obj.done);
+    if (doneSet.size !== obj.done.length) {
+      return { ok: false, error: 'Backup contains duplicate days.' };
+    }
+    let pending = null;
+    if (obj.pending !== null && obj.pending !== undefined) {
+      if (!isDay(obj.pending) || doneSet.has(obj.pending)) {
+        return { ok: false, error: 'Backup has an invalid pending day.' };
+      }
+      pending = obj.pending;
+    }
+    const records = {};
+    const src = (obj.records && typeof obj.records === 'object') ? obj.records : {};
+    for (const key of Object.keys(src)) {
+      const n = Number(key);
+      const r = src[key];
+      if (!doneSet.has(n)) {
+        return { ok: false, error: 'Backup has a timestamp for a day that is not completed.' };
+      }
+      if (!r || typeof r.id !== 'string' || isNaN(Date.parse(r.at))) {
+        return { ok: false, error: 'Backup has an invalid timestamp record.' };
+      }
+      records[n] = { id: r.id, at: r.at };
+    }
+    return { ok: true, data: { done: obj.done.slice(), pending: pending, records: records } };
+  }
+
+  function importBackup(file) {
+    file.text().then(text => {
+      let obj;
+      try {
+        obj = JSON.parse(text);
+      } catch (e) {
+        showStatus('That file is not valid JSON. Choose a backup .json file.', false);
+        return;
+      }
+      const res = validateBackup(obj);
+      if (!res.ok) {
+        showStatus(res.error, false);
+        return;
+      }
+      const ok = confirm(
+        'Replace your current progress (' + state.done.length + ' days) with this backup (' +
+        res.data.done.length + ' days)? Current progress will be overwritten.'
+      );
+      if (!ok) {
+        showStatus('Import cancelled. Nothing was changed.', true);
+        return;
+      }
+      state = { done: res.data.done, pending: res.data.pending, records: res.data.records };
+      persist();
+      render();
+      showStatus('Backup restored: ' + state.done.length + ' completed days.', true);
+    }).catch(() => showStatus('Could not read that file.', false));
   }
 
   document.getElementById('pickBtn').onclick = pick;
   document.getElementById('saveBtn').onclick = markSaved;
   document.getElementById('undoBtn').onclick = undo;
   document.getElementById('resetBtn').onclick = reset;
+  document.getElementById('excelBtn').onclick = exportExcel;
+  document.getElementById('backupBtn').onclick = exportBackup;
+  document.getElementById('importBtn').onclick = () => document.getElementById('importFile').click();
+  document.getElementById('importFile').onchange = e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) importBackup(f);
+  };
 
   render();
 </script>
