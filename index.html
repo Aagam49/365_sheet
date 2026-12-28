@@ -4,11 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>365 Day Savings Challenge</title>
-<meta name="claude:search" content="A 365-day savings challenge tracker. Pick a random number from 1 to 365 and mark it as saved, adding that many rupees to the total. Shows progress, a number grid, and works offline in the browser.">
+<meta name="claude:search" content="A 365-day savings challenge tracker. Pick a random number from 1 to 365 and mark it as saved, adding that many rupees to the total. Includes a progress chart, streaks, milestones, notes, a year calendar, dark mode, Excel export and backup, and works offline as an installable app.">
 <style>
   body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: #f4f6fb; color: #1e293b; }
   .wrap { max-width: 720px; margin: 0 auto; padding: 16px; }
   h1 { font-size: 1.4rem; margin: 8px 0 12px; }
+  h2.section { font-size: 1.1rem; margin: 20px 4px 8px; color: #334155; }
   .card { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 14px; }
   .stats { display: flex; gap: 12px; flex-wrap: wrap; }
   .stat { flex: 1; min-width: 120px; font-size: .85rem; color: #64748b; }
@@ -20,21 +21,85 @@
   button.danger { background: #dc2626; }
   button.excel { background: #15803d; }
   button:disabled { opacity: .45; cursor: not-allowed; }
+  input[type=text], input[type=number], input[type=date] { font-size: 1rem; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; }
   .grid { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
   .cell { width: 52px; box-sizing: border-box; padding: 8px 0; text-align: center; border-radius: 6px; background: #e2e8f0; font-size: .9rem; cursor: pointer; user-select: none; }
   .cell.done { background: #16a34a; color: #fff; font-weight: 600; }
   .cell.current { outline: 3px solid #f59e0b; }
+  .cell.found { outline: 3px solid #2563eb; }
   .bar { height: 10px; background: #e2e8f0; border-radius: 6px; overflow: hidden; margin-top: 12px; }
   .bar div { height: 100%; background: #16a34a; width: 0; transition: width .3s; }
   .muted { color: #64748b; font-size: .85rem; text-align: center; margin: 8px 0 0; }
   .ok { color: #15803d; font-weight: 600; }
   .err { color: #dc2626; font-weight: 600; }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+  .badge { padding: 6px 10px; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: .8rem; }
+  .badge.on { background: #16a34a; color: #fff; font-weight: 600; }
+  .chart svg { display: block; background: #f8fafc; border-radius: 8px; }
+  .search-row { display: flex; gap: 8px; align-items: center; justify-content: center; margin-bottom: 10px; font-size: .9rem; color: #64748b; }
+  .search-row input { width: 110px; }
+  .cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 1.1rem; gap: 10px; }
+  .cal-head button { padding: 8px 10px; }
+  .cal-head b { font-size: 1rem; text-align: center; flex: 1; }
+  .cal-month { margin-top: 14px; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+  .cal-wk { font-size: .75rem; color: #64748b; }
+  .cal-cell { padding: 8px 0; border-radius: 6px; background: #f1f5f9; font-size: .9rem; cursor: pointer; user-select: none; }
+  .cal-cell.x { background: #fee2e2; color: #dc2626; font-weight: 700; }
+  .topbar { display: flex; align-items: center; gap: 10px; }
+  .topbar h1 { margin: 8px 0 12px; }
+  .menu-btn { background: #fff; color: #1e293b; box-shadow: 0 1px 4px rgba(0,0,0,.08); padding: 8px 12px; font-size: 1.3rem; }
+  .overlay { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 10; }
+  .overlay[hidden] { display: none; }
+  .drawer { position: fixed; top: 0; left: 0; bottom: 0; width: min(300px, 80vw); background: #fff; z-index: 11; padding: 16px; box-sizing: border-box; box-shadow: 2px 0 12px rgba(0,0,0,.2); transform: translateX(-100%); transition: transform .25s; overflow-y: auto; }
+  .drawer.open { transform: translateX(0); }
+  .drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 1.1rem; font-weight: 700; }
+  .drawer-head button { padding: 6px 12px; }
+  .drawer-label { font-size: .75rem; color: #64748b; margin: 16px 0 6px; text-transform: uppercase; letter-spacing: .04em; }
+  .full { width: 100%; margin-bottom: 8px; box-sizing: border-box; }
+  .drawer-field { display: flex; flex-direction: column; gap: 6px; font-size: .95rem; }
+  .drawer-field input { padding: 8px; font-size: 1rem; }
+  .drawer .muted { text-align: left; }
+  .tabs { display: flex; gap: 8px; margin: 18px 0 14px; }
+  .tab { flex: 1; background: #e2e8f0; color: #334155; font-weight: 600; }
+  .tab.active { background: #2563eb; color: #fff; }
+
+  /* Dark mode */
+  body.dark { background: #0f172a; color: #e2e8f0; }
+  body.dark .card, body.dark .drawer { background: #1e293b; }
+  body.dark h2.section { color: #cbd5e1; }
+  body.dark .stat, body.dark .muted, body.dark .drawer-label, body.dark .cal-wk, body.dark .search-row { color: #94a3b8; }
+  body.dark .stat b, body.dark .drawer-head { color: #e2e8f0; }
+  body.dark .cell, body.dark .cal-cell, body.dark .bar, body.dark .badge, body.dark .tab { background: #334155; color: #e2e8f0; }
+  body.dark .cell.done, body.dark .badge.on { background: #16a34a; color: #fff; }
+  body.dark .cal-cell.x { background: #7f1d1d; color: #fecaca; }
+  body.dark .tab.active { background: #2563eb; color: #fff; }
+  body.dark .menu-btn { background: #1e293b; color: #e2e8f0; }
+  body.dark .chart svg { background: #0f172a; }
+  body.dark input[type=text], body.dark input[type=number], body.dark input[type=date] { background: #334155; color: #e2e8f0; border-color: #475569; }
 </style>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#2563eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Savings 365">
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body>
 <div class="wrap">
-  <h1>365 Day Savings Challenge</h1>
+  <div class="topbar">
+    <button class="menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
+    <h1>365 Day Savings Challenge</h1>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" id="tabSavings">Saving calculation</button>
+    <button class="tab" id="tabDates">Date tracking</button>
+  </div>
+
+  <div id="secSavings">
+
+  <div class="card" id="backupNote" hidden></div>
 
   <div class="card">
     <div class="stats">
@@ -43,11 +108,16 @@
       <div class="stat">Days done<b id="count">0 / 365</b></div>
     </div>
     <div class="bar"><div id="bar"></div></div>
+    <p class="muted" id="streak"></p>
+    <div class="badges" id="badges"></div>
   </div>
+
+  <div class="card chart" id="chart"></div>
 
   <div class="card">
     <div class="big" id="picked">Tap Pick</div>
     <p class="muted" id="msg">Pick a random number, then save that amount in rupees.</p>
+    <input type="text" id="noteInput" maxlength="60" placeholder="Note for this save (optional)" style="width:100%;margin-top:10px">
     <div class="btns" style="margin-top:12px">
       <button id="pickBtn">🎲 Pick random number</button>
       <button class="secondary" id="saveBtn">✅ Mark as saved</button>
@@ -56,38 +126,71 @@
   </div>
 
   <div class="card">
-    <p class="muted" style="margin:0 0 10px">Tap any number to mark or unmark it (for catching up).</p>
+    <p class="muted" style="margin:0 0 10px">Tap any number to mark or unmark it (for catching up). Hover or long-press a saved number to see its date and note.</p>
+    <div class="search-row">Find number <input type="number" id="findInput" min="1" max="365" placeholder="1 to 365"></div>
     <div class="grid" id="grid"></div>
   </div>
 
-  <div class="card">
-    <p class="muted" style="margin:0 0 10px">Export and backup</p>
-    <div class="btns">
-      <button class="excel" id="excelBtn">📊 Export to Excel</button>
-      <button class="secondary" id="backupBtn">💾 Export Backup</button>
-      <button class="secondary" id="importBtn">📂 Import Backup</button>
-    </div>
-    <input type="file" id="importFile" accept=".json,application/json" hidden>
-    <p class="muted" id="status" role="status"></p>
   </div>
 
-  <div class="card btns">
-    <button class="danger" id="resetBtn">Reset challenge</button>
+  <div id="secDates" hidden>
+
+  <div class="card">
+    <div class="cal-head">
+      <button class="secondary" id="yPrev" aria-label="Previous year">«</button>
+      <button class="secondary" id="mPrev" aria-label="Previous month">‹</button>
+      <b id="calTitle"></b>
+      <button class="secondary" id="mNext" aria-label="Next month">›</button>
+      <button class="secondary" id="yNext" aria-label="Next year">»</button>
+    </div>
+    <p class="muted" style="margin:0 0 6px">Each saved day gets a ✖ automatically. You can also tap any date to add or remove a ✖.</p>
+    <div id="calendar"></div>
+    <p class="muted" id="calCount"></p>
   </div>
+
+  </div>
+
   <p class="muted">Progress is saved in this browser only. It works offline. Clearing browser data will erase it. Export a backup regularly.</p>
 </div>
+
+<div class="overlay" id="overlay" hidden></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer-head"><span>Menu</span><button class="secondary" id="closeMenu" aria-label="Close menu">✕</button></div>
+
+  <p class="drawer-label">Export and backup</p>
+  <button class="excel full" id="excelBtn">📊 Export to Excel</button>
+  <button class="secondary full" id="backupBtn">💾 Export Backup</button>
+  <button class="secondary full" id="importBtn">📂 Import Backup</button>
+  <input type="file" id="importFile" accept=".json,application/json" hidden>
+
+  <p class="drawer-label">Settings</p>
+  <label class="drawer-field">Challenge start date <input type="date" id="startDate"></label>
+  <button class="secondary full" id="darkBtn" style="margin-top:8px">🌙 Dark mode</button>
+
+  <p class="drawer-label">Danger zone</p>
+  <button class="danger full" id="resetBtn">🗑 Reset challenge</button>
+
+  <p class="muted" id="status" role="status"></p>
+</aside>
 
 <script>
   const KEY = 'savings365-v1';          // same key as before, so existing progress still loads
   const APP = '365-savings-challenge';   // identifies backup files
+  const LAST_BACKUP_KEY = 'savings365-lastBackup';
+  const THEME_KEY = 'savings365-theme';
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const TARGET = 365 * 366 / 2; // 66,795 = 1 + 2 + ... + 365
   const p2 = x => String(x).padStart(2, '0');
   const p3 = x => String(x).padStart(3, '0');
   const fmt = n => '₹' + n.toLocaleString('en-IN');
   const isDay = n => Number.isInteger(n) && n >= 1 && n <= 365;
 
   // state: done = completed day numbers in order, pending = picked but not yet saved,
-  // records = { "67": { id, at } } with the transaction ID and save time (ISO)
+  // records = { "67": { id, at } } with the transaction ID and save time (ISO),
+  // notes = { "67": "groceries" } optional notes for saved days,
+  // missed = calendar crosses, one per date that has a saved day (set automatically, also editable in the calendar)
   function loadState() {
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
@@ -95,13 +198,19 @@
         return {
           done: s.done.filter(isDay),
           pending: isDay(s.pending) ? s.pending : null,
-          records: (s.records && typeof s.records === 'object') ? s.records : {}
+          records: (s.records && typeof s.records === 'object') ? s.records : {},
+          notes: (s.notes && typeof s.notes === 'object') ? s.notes : {},
+          startDate: (typeof s.startDate === 'string') ? s.startDate : null,
+          missed: (s.missed && typeof s.missed === 'object') ? s.missed : {}
         };
       }
     } catch (e) {}
-    return { done: [], pending: null, records: {} };
+    return { done: [], pending: null, records: {}, notes: {}, missed: {} };
   }
   let state = loadState();
+
+  // Reload from storage before every change, so the page always works from the latest saved data
+  function refresh() { state = loadState(); }
 
   function persist() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
@@ -120,6 +229,7 @@
     el.className = 'muted ' + (ok ? 'ok' : 'err');
   }
 
+  // ---------- Section 1: savings ----------
   function render() {
     const total = state.done.reduce((a, b) => a + b, 0);
     const doneCount = state.done.length;
@@ -139,13 +249,19 @@
     document.getElementById('pickBtn').disabled = !!state.pending || finished;
     document.getElementById('saveBtn').disabled = !state.pending;
     document.getElementById('undoBtn').disabled = doneCount === 0;
+    document.getElementById('startDate').value = state.startDate || '';
 
     try {
       const grid = document.getElementById('grid');
       let html = '';
       for (let i = 1; i <= 365; i++) {
         const cls = 'cell' + (doneSet.has(i) ? ' done' : '') + (state.pending === i ? ' current' : '');
-        html += '<div class="' + cls + '" data-n="' + i + '">' + i + '</div>';
+        const rec = state.records[i];
+        let tip = '';
+        if (doneSet.has(i) && rec && !isNaN(new Date(rec.at))) {
+          tip = 'Saved on ' + fmtDate(new Date(rec.at)) + (state.notes[i] ? ' · ' + state.notes[i] : '');
+        }
+        html += '<div class="' + cls + '" data-n="' + i + '"' + (tip ? ' title="' + tip.replace(/"/g, '&quot;') + '"' : '') + '>' + i + '</div>';
       }
       grid.innerHTML = html;
       grid.querySelectorAll('.cell').forEach(c => {
@@ -154,9 +270,76 @@
     } catch (err) {
       document.getElementById('msg').textContent = 'Grid error: ' + err.message;
     }
+
+    renderBadges(doneCount);
+    renderStreak();
+    renderChart();
+    renderBackupNote(doneCount);
+    renderCalendar();
+  }
+
+  function renderBadges(doneCount) {
+    const items = [[25, '🥉 25%'], [50, '🥈 50%'], [75, '🥇 75%'], [100, '🏆 Done']];
+    document.getElementById('badges').innerHTML = items.map(([pct, label]) =>
+      '<span class="badge' + (doneCount >= pct * 365 / 100 ? ' on' : '') + '">' + label + '</span>'
+    ).join('');
+  }
+
+  // Streaks are counted from the crosses on the calendar (one cross per saved date)
+  function dayNum(y, m, d) { return Math.floor(Date.UTC(y, m, d) / 86400000); }
+  function renderStreak() {
+    const set = new Set();
+    for (const k of Object.keys(state.missed)) {
+      const [y, m, d] = k.split('-').map(Number);
+      set.add(dayNum(y, m - 1, d));
+    }
+    const now = new Date();
+    const today = dayNum(now.getFullYear(), now.getMonth(), now.getDate());
+    let cur = 0;
+    let s = set.has(today) ? today : today - 1; // a streak can still count up to yesterday
+    while (set.has(s)) { cur++; s--; }
+    let best = 0, run = 0, prev = null;
+    for (const v of [...set].sort((a, b) => a - b)) {
+      run = (prev !== null && v === prev + 1) ? run + 1 : 1;
+      best = Math.max(best, run);
+      prev = v;
+    }
+    document.getElementById('streak').textContent = 'Current streak: ' + cur + ' day(s) · Best streak: ' + best + ' day(s)';
+  }
+
+  // Cumulative savings after each saved number, drawn as a line
+  function renderChart() {
+    const el = document.getElementById('chart');
+    if (!state.done.length) {
+      el.innerHTML = '<p class="muted">Your progress chart appears after your first saved day.</p>';
+      return;
+    }
+    const W = 320, H = 120;
+    let cum = 0;
+    const pts = state.done.map((n, i) => {
+      cum += n;
+      const x = Math.min(i / 364, 1) * W;
+      const y = H - (cum / TARGET) * H;
+      return [x.toFixed(1), y.toFixed(1)];
+    });
+    const last = pts[pts.length - 1];
+    el.innerHTML =
+      '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="120" preserveAspectRatio="none">' +
+      '<polyline fill="none" stroke="#16a34a" stroke-width="2.5" vector-effect="non-scaling-stroke" points="' +
+      pts.map(p => p.join(',')).join(' ') + '"/></svg>' +
+      '<p class="muted">Total saved by number of days saved. Full year = ' + fmt(TARGET) + ' (last point: ' + fmt(cum) + ')</p>';
+  }
+
+  function renderBackupNote(doneCount) {
+    const el = document.getElementById('backupNote');
+    const last = localStorage.getItem(LAST_BACKUP_KEY);
+    const old = !last || (Date.now() - Date.parse(last)) > 7 * 86400000;
+    el.hidden = !(doneCount > 0 && old);
+    el.textContent = 'Reminder: it has been a while since your last backup. Open the menu and tap Export Backup.';
   }
 
   function pick() {
+    refresh();
     const doneSet = new Set(state.done);
     const left = [];
     for (let i = 1; i <= 365; i++) if (!doneSet.has(i)) left.push(i);
@@ -167,33 +350,47 @@
   }
 
   function markSaved() {
+    refresh();
     if (!state.pending) return;
     const n = state.pending;
     if (!state.done.includes(n)) {
       state.done.push(n);
       state.records[n] = newRecord(n);
+      markCross(state.records[n].at);
+      const note = document.getElementById('noteInput').value.trim();
+      if (note) state.notes[n] = note.slice(0, 60);
     }
+    document.getElementById('noteInput').value = '';
     state.pending = null;
     persist();
     render();
   }
 
   function undo() {
+    refresh();
     if (!state.done.length) return;
     const n = state.done.pop();
+    const rec = state.records[n];
     delete state.records[n];
+    delete state.notes[n];
+    if (rec) refreshCross(rec.at);
     persist();
     render();
   }
 
   function toggle(i) {
+    refresh();
     const idx = state.done.indexOf(i);
     if (idx >= 0) {
+      const rec = state.records[i];
       state.done.splice(idx, 1);
       delete state.records[i];
+      delete state.notes[i];
+      if (rec) refreshCross(rec.at);
     } else {
       state.done.push(i);
       state.records[i] = newRecord(i);
+      markCross(state.records[i].at);
       if (state.pending === i) state.pending = null;
     }
     persist();
@@ -201,26 +398,112 @@
   }
 
   function reset() {
+    refresh();
     if (confirm('Reset all progress? This cannot be undone.')) {
-      state = { done: [], pending: null, records: {} };
+      state = { done: [], pending: null, records: {}, notes: {}, missed: {} };
       persist();
       render();
       showStatus('Progress reset.', true);
     }
   }
 
+  // Find a number in the grid and scroll to it
+  function findNumber(value) {
+    document.querySelectorAll('.cell.found').forEach(c => c.classList.remove('found'));
+    const v = Number(value);
+    if (!isDay(v)) return;
+    const cell = document.querySelector('.cell[data-n="' + v + '"]');
+    if (cell) {
+      cell.classList.add('found');
+      cell.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }
+
+  // ---------- Section 2: date calendar (crosses) ----------
+  // A cross marks a date with a saved day. markCross adds it; refreshCross removes it only if no saved day is left on that date.
+  function dayKey(d) { return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
+  function markCross(at) { state.missed[dayKey(new Date(at))] = true; }
+  function refreshCross(at) {
+    const k = dayKey(new Date(at));
+    const still = state.done.some(n => state.records[n] && dayKey(new Date(state.records[n].at)) === k);
+    if (still) state.missed[k] = true;
+    else delete state.missed[k];
+  }
+
+  // The calendar shows one month at a time; starts on the current month
+  const today0 = new Date();
+  let calYear = today0.getFullYear();
+  let calMonth = today0.getMonth(); // 0 = January
+
+  function renderCalendar() {
+    document.getElementById('calTitle').textContent = MONTHS[calMonth] + ' ' + calYear;
+    let html = '<div class="cal-month"><div class="cal-grid">';
+    html += WEEKDAYS.map(w => '<div class="cal-wk">' + w + '</div>').join('');
+    const first = new Date(calYear, calMonth, 1).getDay();
+    const days = new Date(calYear, calMonth + 1, 0).getDate();
+    let shown = 0;
+    for (let k = 0; k < first; k++) html += '<div></div>';
+    for (let d = 1; d <= days; d++) {
+      const key = calYear + '-' + p2(calMonth + 1) + '-' + p2(d);
+      const x = !!state.missed[key];
+      if (x) shown++;
+      html += '<div class="cal-cell' + (x ? ' x' : '') + '" data-key="' + key + '">' + d + (x ? ' ✖' : '') + '</div>';
+    }
+    html += '</div></div>';
+    const wrap = document.getElementById('calendar');
+    wrap.innerHTML = html;
+    wrap.querySelectorAll('.cal-cell').forEach(c => {
+      c.addEventListener('click', () => toggleCross(c.getAttribute('data-key')));
+    });
+
+    // Monthly total: saved amounts whose save date falls in the month shown
+    let monthDays = 0, monthSum = 0;
+    for (const n of state.done) {
+      const rec = state.records[n];
+      if (!rec) continue;
+      const d = new Date(rec.at);
+      if (d.getFullYear() === calYear && d.getMonth() === calMonth) { monthDays++; monthSum += n; }
+    }
+    document.getElementById('calCount').textContent = 'This month: ' + monthDays + ' day(s), ' + fmt(monthSum) + ' saved'
+      + '  (all dates with a ✖: ' + Object.keys(state.missed).length + ')';
+  }
+
+  function moveMonth(delta) {
+    calMonth += delta;
+    while (calMonth < 0) { calMonth += 12; calYear--; }
+    while (calMonth > 11) { calMonth -= 12; calYear++; }
+    renderCalendar();
+  }
+
+  function toggleCross(key) {
+    refresh();
+    if (state.missed[key]) delete state.missed[key];
+    else state.missed[key] = true;
+    persist();
+    renderCalendar();
+  }
+
   // ---------- Excel export ----------
   function fmtDate(d) { return p2(d.getDate()) + '-' + p2(d.getMonth() + 1) + '-' + d.getFullYear(); }
   function fmtTs(d) { return fmtDate(d) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()); }
 
+  // Challenge day = calendar days since the start date, counting the start date as day 1
+  function challengeDay(d) {
+    if (!state.startDate || !d || isNaN(d)) return '';
+    const start = new Date(state.startDate + 'T00:00:00');
+    const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    return Math.round((day - start) / 86400000) + 1;
+  }
+
   function exportExcel() {
+    refresh();
     if (typeof XLSX === 'undefined') {
       showStatus('Excel library did not load. Connect to the internet once, then try again.', false);
       return;
     }
     try {
       const doneSet = new Set(state.done);
-      const header = ['TransactionID', 'Date', 'Day', 'Amount', 'Status', 'Timestamp'];
+      const header = ['TransactionID', 'Date', 'Day', 'Amount', 'Status', 'Timestamp', 'Challenge Day', 'Note'];
       const rows = [header];
       let savedTotal = 0, completed = 0;
 
@@ -235,31 +518,32 @@
             valid ? DAYS[d.getDay()] : '',
             n,
             'Completed',
-            valid ? fmtTs(d) : ''
+            valid ? fmtTs(d) : '',
+            valid ? challengeDay(d) : '',
+            state.notes[n] || ''
           ]);
           savedTotal += n;
           completed++;
         } else {
-          rows.push(['PEND-' + p3(n), '', '', n, 'Pending', '']);
+          rows.push(['PEND-' + p3(n), '', '', n, 'Pending', '', '', '']);
         }
       }
 
       const pending = 365 - completed;
-      const target = 365 * 366 / 2; // 1 + 2 + ... + 365
-      const remainingAmount = target - savedTotal;
+      const remainingAmount = TARGET - savedTotal;
       const pct = completed / 365;
       const avg = completed ? savedTotal / completed : 0;
 
       const wb = XLSX.utils.book_new();
       const wsTx = XLSX.utils.aoa_to_sheet(rows);
-      wsTx['!cols'] = [{ wch: 22 }, { wch: 12 }, { wch: 11 }, { wch: 9 }, { wch: 11 }, { wch: 20 }];
+      wsTx['!cols'] = [{ wch: 22 }, { wch: 12 }, { wch: 11 }, { wch: 9 }, { wch: 11 }, { wch: 20 }, { wch: 14 }, { wch: 24 }];
       XLSX.utils.book_append_sheet(wb, wsTx, 'Transactions');
 
       const R = 'Transactions!';
       const amt = R + 'D2:D366', st = R + 'E2:E366';
       const summary = [
         ['Metric', 'Value'],
-        ['Total savings target', { t: 'n', f: 'SUM(' + amt + ')', v: target }],
+        ['Total savings target', { t: 'n', f: 'SUM(' + amt + ')', v: TARGET }],
         ['Total amount saved', { t: 'n', f: 'SUMIF(' + st + ',"Completed",' + amt + ')', v: savedTotal }],
         ['Total days completed', { t: 'n', f: 'COUNTIF(' + st + ',"Completed")', v: completed }],
         ['Remaining days', { t: 'n', f: 'COUNTIF(' + st + ',"Pending")', v: pending }],
@@ -280,6 +564,7 @@
 
   // ---------- Backup and restore ----------
   function exportBackup() {
+    refresh();
     try {
       const data = {
         app: APP,
@@ -287,7 +572,10 @@
         exportedAt: new Date().toISOString(),
         done: state.done,
         pending: state.pending,
-        records: state.records
+        records: state.records,
+        notes: state.notes,
+        startDate: state.startDate || null,
+        missed: state.missed
       };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -299,6 +587,8 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      localStorage.setItem(LAST_BACKUP_KEY, new Date().toISOString());
+      render();
       showStatus('Backup downloaded with ' + state.done.length + ' completed days.', true);
     } catch (err) {
       showStatus('Backup failed: ' + err.message, false);
@@ -336,10 +626,26 @@
       }
       records[n] = { id: r.id, at: r.at };
     }
-    return { ok: true, data: { done: obj.done.slice(), pending: pending, records: records } };
+    const notes = {};
+    const nsrc = (obj.notes && typeof obj.notes === 'object') ? obj.notes : {};
+    for (const key of Object.keys(nsrc)) {
+      const n = Number(key);
+      if (doneSet.has(n) && typeof nsrc[key] === 'string') notes[n] = nsrc[key].slice(0, 60);
+    }
+    const startDate = (typeof obj.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.startDate)) ? obj.startDate : null;
+    const missed = {};
+    const msrc = (obj.missed && typeof obj.missed === 'object') ? obj.missed : {};
+    for (const key of Object.keys(msrc)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || msrc[key] !== true) {
+        return { ok: false, error: 'Backup has an invalid calendar date.' };
+      }
+      missed[key] = true;
+    }
+    return { ok: true, data: { done: obj.done.slice(), pending: pending, records: records, notes: notes, startDate: startDate, missed: missed } };
   }
 
   function importBackup(file) {
+    refresh();
     file.text().then(text => {
       let obj;
       try {
@@ -361,13 +667,21 @@
         showStatus('Import cancelled. Nothing was changed.', true);
         return;
       }
-      state = { done: res.data.done, pending: res.data.pending, records: res.data.records };
+      state = { done: res.data.done, pending: res.data.pending, records: res.data.records, notes: res.data.notes, startDate: res.data.startDate, missed: res.data.missed };
       persist();
       render();
       showStatus('Backup restored: ' + state.done.length + ' completed days.', true);
     }).catch(() => showStatus('Could not read that file.', false));
   }
 
+  // ---------- Dark mode ----------
+  function applyTheme(dark) {
+    document.body.classList.toggle('dark', dark);
+    document.getElementById('darkBtn').textContent = dark ? '☀️ Light mode' : '🌙 Dark mode';
+    try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch (e) {}
+  }
+
+  // ---------- Wiring ----------
   document.getElementById('pickBtn').onclick = pick;
   document.getElementById('saveBtn').onclick = markSaved;
   document.getElementById('undoBtn').onclick = undo;
@@ -375,13 +689,70 @@
   document.getElementById('excelBtn').onclick = exportExcel;
   document.getElementById('backupBtn').onclick = exportBackup;
   document.getElementById('importBtn').onclick = () => document.getElementById('importFile').click();
+  document.getElementById('mPrev').onclick = () => moveMonth(-1);
+  document.getElementById('mNext').onclick = () => moveMonth(1);
+  document.getElementById('yPrev').onclick = () => { calYear--; renderCalendar(); };
+  document.getElementById('yNext').onclick = () => { calYear++; renderCalendar(); };
+  document.getElementById('findInput').oninput = e => findNumber(e.target.value);
+  document.getElementById('darkBtn').onclick = () => applyTheme(!document.body.classList.contains('dark'));
+  document.getElementById('startDate').onchange = e => {
+    refresh();
+    state.startDate = e.target.value || null;
+    persist();
+    render();
+  };
   document.getElementById('importFile').onchange = e => {
     const f = e.target.files[0];
     e.target.value = '';
     if (f) importBackup(f);
   };
 
+  // Sidebar menu
+  const drawer = document.getElementById('drawer');
+  const overlay = document.getElementById('overlay');
+  function openMenu() {
+    drawer.classList.add('open');
+    overlay.hidden = false;
+    drawer.setAttribute('aria-hidden', 'false');
+  }
+  function closeMenu() {
+    drawer.classList.remove('open');
+    overlay.hidden = true;
+    drawer.setAttribute('aria-hidden', 'true');
+  }
+  document.getElementById('menuBtn').onclick = openMenu;
+  document.getElementById('closeMenu').onclick = closeMenu;
+  overlay.onclick = closeMenu;
+
+  // Tabs: show one section at a time, side by side at the top
+  function showTab(which) {
+    const savings = which === 'savings';
+    document.getElementById('secSavings').hidden = !savings;
+    document.getElementById('secDates').hidden = savings;
+    document.getElementById('tabSavings').classList.toggle('active', savings);
+    document.getElementById('tabDates').classList.toggle('active', !savings);
+  }
+  document.getElementById('tabSavings').onclick = () => showTab('savings');
+  document.getElementById('tabDates').onclick = () => showTab('dates');
+
+  // Reload when the page is shown again (e.g. returning from another tab)
+  window.addEventListener('pageshow', () => { refresh(); render(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); render(); } });
+
+  // Startup: restore theme, give existing saved days their cross, then draw everything
+  let savedTheme = null;
+  try { savedTheme = localStorage.getItem(THEME_KEY); } catch (e) {}
+  applyTheme(savedTheme === 'dark');
+  for (const n of state.done) if (state.records[n]) markCross(state.records[n].at);
+  persist();
   render();
+
+  // Offline support: register the service worker (needs HTTPS, which GitHub Pages provides)
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    });
+  }
 </script>
 </body>
 </html>
